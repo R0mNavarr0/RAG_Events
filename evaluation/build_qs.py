@@ -30,10 +30,8 @@ for d in jours:
     if sub.empty:
         continue
 
-    # prends jusqu’à 5 événements ce jour-là
     sample = sub.sample(min(5, len(sub)), random_state=42)
 
-    # date en français
     date_fr = format_date(d, format="d MMMM y", locale="fr_FR")
 
     events = []
@@ -96,7 +94,7 @@ for audience, keywords in AUDIENCES.items():
         "expected_answer": " ; ".join(events)
     })
 
-# === Export JSONL ===
+
 output_path = "./data/evaluation_dataset.jsonl"
 with open(output_path, "w", encoding="utf-8") as f:
     for q in qs:

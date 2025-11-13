@@ -43,5 +43,5 @@ if not df.empty:
 df = df.drop_duplicates(subset=['firstdate_begin','location_name','location_address','location_city','location_insee'])
 df = df.loc[:, df.isnull().mean() <= 0.5]
 
-df.to_parquet("data/raw_events.parquet", index=False)
+df.to_parquet("./data/raw_events.parquet", index=False)
 print("ok -> data/raw_events.parquet")

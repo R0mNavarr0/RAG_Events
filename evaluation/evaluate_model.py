@@ -37,7 +37,7 @@ def run(in_path: str, out_path: str):
                 "latency_s": round(elapsed, 2),
             }
             fout.write(json.dumps(out_row, ensure_ascii=False) + "\n")
-            fout.flush()  # écrit immédiatement sur disque
+            fout.flush()
 
             n += 1
             print(f"[{n}] Réponse obtenue en {elapsed:.1f}s pour : {q[:80]}...", file=sys.stderr)

@@ -1,4 +1,4 @@
-# Puls-Events – POC RAG avec OpenAgenda, FAISS et MistralAI
+# Puls-Events — Système RAG pour la recommandation d’événements à Lyon
 
 Ce projet met en place un **système RAG (Retrieval-Augmented Generation)** permettant de rechercher des événements culturels (source : **OpenAgenda**) et de générer des réponses personnalisées grâce au modèle **MistralAI**.
 Le POC inclut :
@@ -14,22 +14,27 @@ Le POC inclut :
 
 ```
 .
-├── query_open_agenda.py           # Requête API OpenAgenda → Parquet (raw_events.parquet)
-├── preprocess.py                  # Nettoyage + transformation → preprocessed_documents.jsonl
-├── build_vectorstore.py           # Chunking + embeddings Mistral + index FAISS
-├── rag_core.py                    # Logique complète du RAG (retrieval + filtrage temporel + LLM)
-├── chat_cli.py                    # Chatbot interactif (CLI)
+├── pipeline/
+│   ├── query_open_agenda.py      # Récupération des données OpenAgenda
+│   ├── preprocess.py             # Nettoyage + JSONL unifié
+│   ├── build_vectorstore.py      # Construction FAISS (batchs + dédup)
+│   ├── tests_vectorstore_data.py     # Tests unitaires de qualité des données vectorielles
 │
-├── build_qs.py                    # Génération jeu de données de questions-réponses annotées
-├── evaluate_model.py              # Passage du RAG sur les questions annotées → résultats
-├── similarity_tests.py            # Calcul similarité sémantique (evaluation)
+├── evaluation/
+│   ├── build_qs.py               # Génération questions/réponses annotées
+│   ├── evaluate_model.py         # Exécution du RAG sur le dataset annoté
+│   ├── similarity_tests.py       # Similarité sémantique GT vs modèle
 │
-├── tests_vectorstore_data.py      # Tests unitaires sur la qualité des données vectorisées
+├── pipeline.py                   # Pipeline complet (ETL + vectorstore + tests)
+├── rag_core.py                   # Logique du RAG (retrieval + filtre temps + LLM)
+├── chat_cli.py                   # Chatbot en ligne de commande
 │
-├── data/                          # Parquet, JSONL prétraités, index FAISS, dataset QS, résultats
-├── .env                           # Variables d’environnement (clé Mistral)
-├── requirements.txt               # Dépendances du projet
-└── README.md
+├── data/                         # Données sources, JSONL, index FAISS…
+│
+├── .env                          # Variables d'environnement (API keys)
+├── requirements.txt              # Dépendances
+├── README.md                     # Ce fichier
+
 ```
 
 ---
@@ -77,12 +82,16 @@ load_dotenv()
 
 # Pipeline complet
 
-## 1) **Récupérer les données OpenAgenda**
-
 Exécuter :
 
 ```bash
-python query_open_agenda.py
+python pipeline.py
+```
+
+## 1) **Récupérer les données OpenAgenda**
+
+```bash
+query_open_agenda.py
 ```
 
 Ce script :
@@ -97,7 +106,7 @@ Ce script :
 ## 2) **Préprocessing**
 
 ```bash
-python preprocess.py
+preprocess.py
 ```
 
 Ce script :
@@ -119,7 +128,7 @@ Format :
 ## 3) **Créer la base vectorielle FAISS**
 
 ```bash
-python build_vectorstore.py
+build_vectorstore.py
 ```
 
 Ce script :
@@ -132,28 +141,10 @@ Ce script :
 
 ---
 
-## 4) **Chatbot (CLI)**
+## 4) **Tests unitaires sur la qualité des données vectorisées**
 
 ```bash
-python chat_cli.py
-```
-
-Ce chatbot :
-
-* récupère les chunks pertinents via FAISS
-* interprète les expressions temporelles ("ce week-end", "demain", "en décembre", etc.)
-* filtre les événements par date
-* génère une réponse avec **Mistral Medium**
-* affiche les sources
-
----
-
-# Tests unitaires sur la qualité des données vectorisées
-
-Réexécute :
-
-```bash
-pytest tests_vectorstore_data.py -q
+tests_vectorstore_data.py -q
 ```
 
 Ce test vérifie :
@@ -235,13 +226,19 @@ print(answer("Quels événements ce week-end ?"))
 
 ---
 
-# Démo live
-
-Lancer :
+# Chatbot (CLI)
 
 ```bash
 python chat_cli.py
 ```
+
+Ce chatbot :
+
+* récupère les chunks pertinents via FAISS
+* interprète les expressions temporelles ("ce week-end", "demain", "en décembre", etc.)
+* filtre les événements par date
+* génère une réponse avec **Mistral Medium**
+* affiche les sources
 
 Exemples :
 
