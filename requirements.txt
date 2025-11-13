@@ -1,0 +1,19 @@
+# === Core Python ===
+pandas
+requests
+pyarrow
+python-dotenv
+babel
+
+# === LangChain + Vectorstore ===
+langchain
+langchain-community
+langchain-text-splitters
+faiss-cpu
+
+# === Mistral ===
+mistralai
+langchain-mistralai
+
+# === Evaluation / Tests ===
+pytest
