@@ -24,7 +24,7 @@ MONTHS_FR = {
 # --- Singleton lazy ---
 _emb = _vs = _retriever = _llm = None
 
-def init_rag(k: int = 50):
+def init_rag(k: int = 10):
     """À appeler une fois au démarrage (CLI, API, évaluation)."""
     global _emb, _vs, _retriever, _llm
     if _emb is None:
@@ -32,7 +32,7 @@ def init_rag(k: int = 50):
     if _vs is None:
         _vs = FAISS.load_local(VECTORSTORE_DIR, _emb, allow_dangerous_deserialization=True)
     if _retriever is None:
-        _retriever = _vs.as_retriever(search_kwargs={"k": k, "fetch_k":200})
+        _retriever = _vs.as_retriever(search_kwargs={"k": k, "fetch_k":40})
         _retriever.search_type = "mmr"
         _retriever.search_kwargs.update({"lambda_mult" : 0.5})
     if _llm is None:
@@ -168,7 +168,7 @@ def render_sources(docs):
 
 def answer(query: str) -> str:
     """Réponse texte finale pour réutilisation partout."""
-    retriever, llm = init_rag(k=50)
+    retriever, llm = init_rag(k=10)
     now = now_paris()
     time_window = extract_time_window(query, now)
 
