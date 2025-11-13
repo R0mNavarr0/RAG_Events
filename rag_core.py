@@ -1,4 +1,3 @@
-# rag_core.py
 import os, re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -9,7 +8,6 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# --- Config ---
 VECTORSTORE_DIR = os.getenv("VECTORSTORE_DIR")
 MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY")
 CHAT_MODEL = os.getenv("CHAT_MODEL")
@@ -21,11 +19,27 @@ MONTHS_FR = {
     "août":8,"aout":8,"septembre":9,"octobre":10,"novembre":11,"décembre":12,"decembre":12
 }
 
-# --- Singleton lazy ---
 _emb = _vs = _retriever = _llm = None
 
 def init_rag(k: int = 10):
-    """À appeler une fois au démarrage (CLI, API, évaluation)."""
+    """
+    Initialise (une fois) les composants RAG : embeddings, vectorstore,
+    retriever et modèle de chat Mistral.
+
+    Utilise un schéma lazy singleton :
+    - MistralAIEmbeddings pour les embeddings,
+    - FAISS.load_local pour le vectorstore,
+    - as_retriever avec MMR pour le retriever,
+    - ChatMistralAI pour le LLM.
+
+    Args:
+        k (int): Nombre de documents retournés par le retriever (top-k).
+
+    Returns:
+        tuple: (retriever, llm)
+            retriever: objet LangChain compatible .invoke(query)
+            llm: instance de ChatMistralAI prête à être invoquée
+    """
     global _emb, _vs, _retriever, _llm
     if _emb is None:
         _emb = MistralAIEmbeddings(model=EMBED_MODEL, api_key=MISTRAL_API_KEY)
@@ -39,29 +53,75 @@ def init_rag(k: int = 10):
         _llm = ChatMistralAI(model=CHAT_MODEL, api_key=MISTRAL_API_KEY, temperature=0.2)
     return _retriever, _llm
 
-# --- Fenêtres temporelles ---
-def now_paris(): return datetime.now(TZ)
+def now_paris():
+    """
+    Renvoie la date/heure actuelle en timezone Europe/Paris.
+
+    Returns:
+        datetime: Date/heure courante aware (Europe/Paris).
+    """
+    return datetime.now(TZ)
 
 def weekend_range(now):
-    wd = now.weekday()  # 0=lun..6=dim
+    """
+    Calcule la fenêtre temporelle du prochain week-end
+    (samedi et dimanche) à partir d'une date de référence.
+
+    Args:
+        now (datetime): Date/heure de référence (aware).
+
+    Returns:
+        tuple[datetime, datetime]: (début, fin) du week-end en timezone Paris.
+    """
+    wd = now.weekday()
     sat = now.date() + timedelta(days=(5 - wd) % 7)
     sun = sat + timedelta(days=1)
     return (datetime.combine(sat, datetime.min.time(), TZ),
             datetime.combine(sun, datetime.max.time(), TZ))
 
 def last_weekend_range(now):
+    """
+    Calcule la fenêtre temporelle du week-end précédent
+    (samedi et dimanche) à partir d'une date de référence.
+
+    Args:
+        now (datetime): Date/heure de référence (aware).
+
+    Returns:
+        tuple[datetime, datetime]: (début, fin) du week-end dernier en timezone Paris.
+    """
     wd = now.weekday()
-    sat = now.date() - timedelta(days=((wd - 5) % 7 or 7))  # samedi précédent
+    sat = now.date() - timedelta(days=((wd - 5) % 7 or 7))
     sun = sat + timedelta(days=1)
     return (datetime.combine(sat, datetime.min.time(), TZ),
             datetime.combine(sun, datetime.max.time(), TZ))
 
 def week_range_from_monday(monday_date):
+    """
+    Construit une fenêtre temporelle couvrant une semaine complète
+    (lundi → dimanche), à partir d'une date de lundi.
+
+    Args:
+        monday_date (date): Date correspondant à un lundi.
+
+    Returns:
+        tuple[datetime, datetime]: (début, fin) de la semaine en timezone Paris.
+    """
     start = datetime.combine(monday_date, datetime.min.time(), TZ)
     end   = datetime.combine(monday_date + timedelta(days=6), datetime.max.time(), TZ)
     return start, end
 
 def month_range(year: int, month: int):
+    """
+    Construit une fenêtre temporelle couvrant un mois complet.
+
+    Args:
+        year (int): Année cible.
+        month (int): Mois cible (1–12).
+
+    Returns:
+        tuple[datetime, datetime]: (début, fin) du mois en timezone Paris.
+    """
     start = datetime(year, month, 1, 0, 0, 0, tzinfo=TZ)
     if month == 12:
         end = datetime(year + 1, 1, 1, 0, 0, 0, tzinfo=TZ) - timedelta(microseconds=1)
@@ -69,12 +129,31 @@ def month_range(year: int, month: int):
         end = datetime(year, month + 1, 1, 0, 0, 0, tzinfo=TZ) - timedelta(microseconds=1)
     return start, end
 
-YEAR_RE = re.compile(r"\b(20\d{2})\b")  # capte 2000-2099
+# Détection d'une année explicite (ex: "2025")
+YEAR_RE = re.compile(r"\b(20\d{2})\b")
 
 def extract_time_window(query: str, now: datetime):
+    """
+    Déduit une fenêtre temporelle (start, end) à partir d'une question en français.
+
+    Gère plusieurs cas :
+    - "aujourd'hui", "demain", "hier"
+    - "ce week-end", "week-end dernier"
+    - "semaine prochaine", "semaine dernière", "semaine passée", "semaine précédente"
+    - "en septembre", "en novembre 2025", avec gestion des mentions
+      "prochain/prochaine/suivant/suivante" ou "dernier/dernière/passé(e)".
+
+    Args:
+        query (str): Question utilisateur en langage naturel.
+        now (datetime): Date/heure de référence (timezone Paris).
+
+    Returns:
+        tuple[datetime, datetime] | None:
+            - Fenêtre temporelle (start, end) si une période est détectée.
+            - None si aucune fenêtre explicite ne peut être extraite.
+    """
     q = query.lower()
 
-    # 1) expressions jour
     if "aujourd'hui" in q or "aujourdhui" in q:
         d = now.date()
         return (datetime.combine(d, datetime.min.time(), TZ),
@@ -88,13 +167,11 @@ def extract_time_window(query: str, now: datetime):
         return (datetime.combine(d, datetime.min.time(), TZ),
                 datetime.combine(d, datetime.max.time(), TZ))
 
-    # 2) week-end
     if "week-end dernier" in q or "week end dernier" in q or "weekend dernier" in q:
         return last_weekend_range(now)
     if "ce week-end" in q or "ce weekend" in q or "ce week end" in q:
         return weekend_range(now)
-
-    # 3) semaines
+    
     if "semaine prochaine" in q:
         wd = now.weekday()
         next_mon = now.date() + timedelta(days=(7 - wd))
@@ -104,7 +181,6 @@ def extract_time_window(query: str, now: datetime):
         last_mon = now.date() - timedelta(days=(wd + 7))
         return week_range_from_monday(last_mon)
 
-    # 4) mois explicites + modificateurs et/ou année explicite
     explicit_year = YEAR_RE.search(q)
     explicit_year = int(explicit_year.group(1)) if explicit_year else None
 
@@ -116,23 +192,34 @@ def extract_time_window(query: str, now: datetime):
             if explicit_year:
                 y = explicit_year
             else:
-                # Par défaut on prend l'année courante,
-                # même si le mois est passé. On ne décale que si l'utilisateur le demande.
                 y = now.year
                 if is_next:
-                    # mois prochain (ex: "décembre prochain")
                     if num <= now.month:
                         y = now.year + 1
                 elif is_last:
-                    # mois dernier (ex: "octobre dernier")
                     if num > now.month:
                         y = now.year - 1
             return month_range(y, num)
 
-    # 5) rien de détecté
     return None
 
 def filter_docs_by_time(docs, time_window):
+    """
+    Filtre une liste de documents en fonction d'une fenêtre temporelle
+    sur leur métadonnée `start_datetime`.
+
+    Les `start_datetime` sont supposées stockées en ISO 8601 UTC
+    et sont converties en timezone Europe/Paris pour la comparaison.
+
+    Args:
+        docs (list[Document]): Liste de documents issus du retriever.
+        time_window (tuple[datetime, datetime] | None): Fenêtre (start, end)
+            en timezone Paris. Si None, aucun filtrage n'est appliqué.
+
+    Returns:
+        list[Document]: Sous-liste de documents dont la date de début
+        est comprise dans la fenêtre.
+    """
     if not time_window: return docs
     start_paris, end_paris = time_window
     kept = []
@@ -147,6 +234,26 @@ def filter_docs_by_time(docs, time_window):
     return kept
 
 def build_context(docs):
+    """
+    Construit un bloc de texte à partir d'une liste de documents,
+    destiné à être injecté dans le prompt du LLM.
+
+    Chaque document est formaté avec :
+    - UID
+    - Titre / Lieu
+    - Adresse complète
+    - Date de début
+    - Texte (contenu du chunk)
+    - URL
+
+    Les blocs sont séparés par une ligne `---`.
+
+    Args:
+        docs (list[Document]): Documents pertinents retournés par FAISS.
+
+    Returns:
+        str: Contexte textuel concaténé.
+    """
     blocks = []
     for d in docs:
         m = d.metadata
@@ -161,13 +268,47 @@ def build_context(docs):
     return "\n\n---\n\n".join(blocks)
 
 def render_sources(docs):
+    """
+    Génère une représentation compacte des sources (documents)
+    à afficher en complément de la réponse (ex: CLI).
+
+    Args:
+        docs (list[Document]): Documents retenus pour la réponse.
+
+    Returns:
+        str: Liste formatée des sources, une par ligne.
+    """
     return "\n".join(
         f"- {d.metadata.get('venue')} — {d.metadata.get('start_datetime')} — {d.metadata.get('url')}"
         for d in docs
     )
 
 def answer(query: str) -> str:
-    """Réponse texte finale pour réutilisation partout."""
+    """
+    Point d'entrée principal du RAG : prend une question utilisateur
+    en entrée et renvoie une réponse textuelle générée par le LLM,
+    basée uniquement sur les événements indexés.
+
+    Étapes :
+    1. Initialisation du retriever et du LLM (lazy).
+    2. Extraction de la fenêtre temporelle éventuelle depuis la question.
+    3. Retrieval des documents FAISS les plus pertinents.
+    4. Filtrage des documents selon la fenêtre temporelle.
+    5. Fallback : si aucun résultat, nouvelle requête enrichie par Y-M.
+    6. Construction du contexte textuel.
+    7. Génération de la réponse via Mistral (ChatMistralAI).
+
+    Contraintes côté prompt :
+    - Utilisation stricte du contexte fourni.
+    - Mention de la fenêtre temporelle.
+    - Réponse en français, claire, concise, avec date/lieu/adresse/URL.
+
+    Args:
+        query (str): Question utilisateur en langage naturel.
+
+    Returns:
+        str: Réponse finale générée par le modèle Mistral.
+    """
     retriever, llm = init_rag(k=10)
     now = now_paris()
     time_window = extract_time_window(query, now)
@@ -175,7 +316,6 @@ def answer(query: str) -> str:
     docs = retriever.invoke(query)
     docs = filter_docs_by_time(docs, time_window)
 
-    # fallback léger si vide et fenêtre mensuelle
     if not docs and time_window:
         ws, _ = time_window
         q_boost = f"{query} {ws.strftime('%Y-%m')}"
